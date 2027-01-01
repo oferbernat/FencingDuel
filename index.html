@@ -132,19 +132,20 @@ summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weig
 /* ===== Simulation: no drawing here. Metres and seconds. =====
    The player faces -z, the opponent faces +z. Tip and hand x,y are world coordinates. */
 const T = {
-  HAND: .55, REACH: .24, // advancing straightens the arm, so whoever attacks touches first
+  HAND: .55,
   BLADE: .9, BODY: .13, END: 6.5, START: 1.75,
   FWD: 2.1, BACK: 1.75, ACC: 11,
   K: 230, C: 21,          // sword spring: pull toward the hand's target, damping
-  R: .04, HOLD: .085, BOUNCE: .6, KICK: .55, KNOCK: 7.5,
-  WINDOW: .05, CLOSE: .95, WIN: 5,
+  R: .055, HOLD: .1, SCOOP: .3, BOUNCE: .6, KICK: .55, KNOCK: 7.5,
+  WINDOW: .05, PRIORITY: 1.3, // a clean beat decides a double touch for this long
+  CLOSE: .95, WIN: 5,
   PACE: 1.9,               // how fast the whole duel runs; the menu slider changes it
   SHOVE: 2.9, DAZE: .5     // bodies collide: thrown-back speed, seconds without control
 };
 const LV = [
   {react:.42, late:.17, speed:.74, parry:.55, slip:.38, rest:[1.3,2.8], feint:.05, counter:.25},
-  {react:.30, late:.08, speed:.90, parry:.78, slip:.22, rest:[.8,2.0], feint:.35, counter:.5},
-  {react:.20, late:.03, speed:1.0, parry:.93, slip:.08, rest:[.45,1.4], feint:.6, counter:.75}
+  {react:.30, late:.08, speed:.90, parry:.68, slip:.22, rest:[.8,2.0], feint:.35, counter:.5},
+  {react:.20, late:.03, speed:1.0, parry:.8, slip:.08, rest:[.45,1.4], feint:.6, counter:.75}
 ];
 /* ===== The learner =====
    A brain is plain JSON that outlives a bout. It holds recordings of the player's attacks (to imitate), counts of
@@ -153,7 +154,7 @@ const ATT=[{x:.05,y:1.42},{x:-.05,y:1.42},{x:.04,y:1},{x:-.04,y:1},{x:.05,y:1.4,
 const DEF=['parry','riposte','retreat','bait','stop'];
 const table=(a,b)=>Array.from({length:a},()=>Array.from({length:b},()=>[0,0]));
 /* What it knows about one opponent is a file. The open file lives on the brain itself; the rest wait in B.files. */
-const blank=()=>({lines:[0,0,0,0],re:{parry:0,retreat:0,counter:0,none:0},gap:2.75,hx:0,hy:1.33,D:table(4,5),A:table(4,9),res:[],seen:0,w:0,l:0,note:''});
+const blank=()=>({lines:[0,0,0,0],re:{parry:0,retreat:0,counter:0,none:0},gap:2.55,hx:0,hy:1.33,D:table(4,5),A:table(4,9),res:[],seen:0,w:0,l:0,note:''});
 const FILE=Object.keys(blank());
 const ORDERS=['attack','back','parry','feint','low','beat'];
 const tastes=()=>Object.fromEntries(ORDERS.map(k=>[k,rnd(-.6,.6)])); // it is born with opinions about being told what to do
@@ -172,7 +173,7 @@ const copying=B=>B.n<3?1:clamp(1-(B.n-3)/7,0,1);
 const recent=B=>{const q=B.res.slice(-10);return q.length?q.reduce((a,b)=>a+b,0)/q.length:0};
 const stage=B=>copying(B)>.4?0:B.n>=12&&recent(B)>=.6?2:1;
 function brainLevel(B){const k=B.skill,m=(a,b)=>a+(b-a)*k;
-  return {react:m(.44,.17),late:m(.16,.02),slip:m(.38,.05),speed:m(.8,1.06),parry:m(.55,.97),rest:[m(1.2,.3),m(2.5,1)],feint:0,counter:m(.3,.9)}}
+  return {react:m(.44,.17),late:m(.16,.02),slip:m(.38,.05),speed:m(.8,1.06),parry:m(.5,.86),rest:[m(1.2,.3),m(2.5,1)],feint:0,counter:m(.3,.9)}}
 function habit(q){const t=q.reduce((a,b)=>a+b,0);let i=0;q.forEach((v,j)=>{if(v>q[i])i=j});return {i,share:t>=2?q[i]/t:0,t}}
 function pickMove(row,prior,B){ // favour what has worked, but keep trying the untested
   const N=row.reduce((a,q)=>a+q[0],0),c=.5-.3*Math.min(1,B.seen/40);let best=-9,at=0;
@@ -181,13 +182,13 @@ function pickMove(row,prior,B){ // favour what has worked, but keep trying the u
 const credit=(q,w,r)=>{q[0]=q[0]*.96+w;q[1]=q[1]*.96+w*r};
 function observe(g,dt,gap){ // watch the player
   const B=g.brain,a=g.ai,p=g.p,e=g.e;
-  if(gap>2.35&&Math.abs(p.v)<.9&&!p.stun){const k=dt/4;B.gap+=(clamp(gap,2.3,3.3)-B.gap)*k;B.hx+=(p.x-B.hx)*k;B.hy+=(p.y-B.hy)*k}
+  if(gap>2.1&&Math.abs(p.v)<.9&&!p.stun){const k=dt/4;B.gap+=(clamp(gap,2.1,3.2)-B.gap)*k;B.hx+=(p.x-B.hx)*k;B.hy+=(p.y-B.hy)*k}
   a.tick=(a.tick||0)+dt;
   if(a.tick>=1/30){a.tick-=1/30;const q=[p.tx,p.ty,p.move].map(v=>Math.round(v*100)/100);a.ring.push(q);if(a.ring.length>10)a.ring.shift();
     if(a.rec&&a.rec.s.length<46)a.rec.s.push(q)}
-  if(!a.rec&&p.v>.8&&p.move>.5&&gap<3.4&&gap>1.9&&!p.daze)a.rec={g:Math.round(gap*100)/100,s:a.ring.slice(),t:0,good:0};
+  if(!a.rec&&p.v>.8&&p.move>.5&&gap<3.4&&gap>1.7&&!p.daze)a.rec={g:Math.round(gap*100)/100,s:a.ring.slice(),t:0,good:0};
   if(a.rec){a.rec.t+=dt;
-    if(!a.rec.line&&gap<2.05){a.rec.line=1;const k=quad(p.x,p.y);B.lines=B.lines.map((v,i)=>v*.93+(i===k))}
+    if(!a.rec.line&&gap<1.85){a.rec.line=1;const k=quad(p.x,p.y);B.lines=B.lines.map((v,i)=>v*.93+(i===k))}
     if(p.v<.2||a.rec.t>1.4)keep(g)}
   // how does the player answer an attack?
   if(a.watch){const w=a.watch;w.t+=dt;if(g.cl&&g.cl.t>w.from&&g.cl.b>-.1)w.par=1;w.back=Math.max(w.back,-p.v);w.fwd=Math.max(w.fwd,p.v);
@@ -219,7 +220,7 @@ function planAttack(g,set,s){ // the learner's choice of attack
   if(B.clips.length&&Math.random()<copying(B)){const good=B.clips.filter(c=>c.good),q=good.length&&Math.random()<.65?good:B.clips;a.clip=q[Math.random()*q.length|0];set('clip');a.play=-1;return}
   const k=Object.keys(B.re),R=habit(k.map(j=>B.re[j])),h=R.t>2&&R.share>.45?k[R.i]:'',c=quad(s.x,s.y);
   const good=B.clips.filter(q=>q.good),t=B.taste,I=ideas(B,'A',c,9);
-  const prior=ATT.map((m,i)=>(h==='parry'&&m.f?.45:h==='counter'&&m.beat?.5:0)+.35*(m.f?t.feint:m.beat?t.beat:m.y<1.1?t.low:0)+I.v[i]);
+  const prior=ATT.map((m,i)=>(h==='parry'&&m.f?.3:h==='counter'&&m.beat?.5:0)+(m.beat&&onBody(s.x,s.y,.04)?.3:0)+.35*(m.f?t.feint:m.beat?t.beat:m.y<1.1?t.low:0)+I.v[i]);
   prior.push(good.length?.12+I.v[8]:-9);
   const o=pickMove(B.A[c],prior,B);a.idea='';
   if(o===8){let best=-9;for(const q of good){const v=((q.q?.[1]||0)+.1)/((q.q?.[0]||0)+1)+rnd(0,.3);if(v>best){best=v;a.clip=q}}
@@ -269,7 +270,7 @@ function obey(g,dt,set,s,gap,room){ // true while an order decides what to do
 }
 const clamp=(v,a,b)=>v<a?a:v>b?b:v, rnd=(a,b)=>a+Math.random()*(b-a);
 
-function fighter(dir){return {dir,z:0,v:0,move:0,spd:1,tx:0,ty:1.3,x:0,y:1.3,vx:0,vy:0,stun:0,vib:0,vibT:0,vnx:1,vny:0,walk:0,daze:0,hx:0,hy:0,arm:.55,f:1.4,inPast:false}}
+function fighter(dir){return {dir,z:0,v:0,move:0,spd:1,tx:0,ty:1.3,x:0,y:1.3,vx:0,vy:0,stun:0,vib:0,vibT:0,vnx:1,vny:0,walk:0,daze:0,stop:null,run:0,hx:0,hy:0,arm:.55,f:1.4,inPast:false}}
 function place(a){ // hand follows the tip a little; the blade has a fixed length
   a.hx=-a.dir*.16+.3*a.x; a.hy=1.17+.3*(a.y-1.3);
   const lx=a.x-a.hx, ly=a.y-a.hy;
@@ -282,13 +283,13 @@ function offTarget(x,y){ // head or legs: a touch that does not count
   const c=x/.12, d=(y-1.68)/.15; return c*c+d*d<1||(y<.9&&Math.abs(x)<.11);
 }
 function newGame(level,human=false,shadow=false,brain=null){
-  const g={level,human,shadow,brain,L:null,cl:null,p:fighter(-1),e:fighter(1),sp:0,se:0,phase:'ready',t:0,hit:null,con:0,nx:1,ny:0,events:[],ai:null,clock:0};
+  const g={level,human,shadow,brain,L:null,cl:null,pri:null,p:fighter(-1),e:fighter(1),sp:0,se:0,phase:'ready',t:0,hit:null,con:0,nx:1,ny:0,events:[],ai:null,clock:0};
   reset(g); return g;
 }
 function reset(g){
   const sc=[g.sp,g.se]; g.p=fighter(-1); g.e=fighter(1);
   g.p.z=T.START; g.e.z=-T.START; g.phase='ready'; g.t=0; g.hit=null; g.con=0;
-  g.L=g.brain?brainLevel(g.brain):LV[g.level]||LV[1]; g.cl=null;
+  g.L=g.brain?brainLevel(g.brain):LV[g.level]||LV[1]; g.cl=g.pri=null;
   const was=g.ai;g.ai=newMind(g.L);if(was?.order&&!was.order.done&&was.order.k){g.ai.order={...was.order,left:5,over:false};g.ai.heard=was.heard} // an order not yet tried carries over
  
   if(g.rival){const q=g.rival;q.L=q.brain?brainLevel(q.brain):q.L;q.ai=newMind(q.L);q.hit=q.cl=null;q.clock=g.clock}
@@ -298,13 +299,19 @@ function newMind(L){return {mode:'measure',t:0,rest:rnd(...L.rest)*.7,log:[],rin
 function moveSword(a,dt){
   const k=T.K*(1-.9*Math.min(1,a.stun));
   const c=T.C*(1-.66*Math.min(1,a.stun));
-  a.vx+=(k*(a.tx-a.x)-c*a.vx)*dt; a.vy+=(k*(a.ty-a.y)-c*a.vy)*dt;
+  let tx=a.tx,ty=a.ty;
+  if(a.stop){const q=a.stop,over=(tx-q.x)*q.nx+(ty-q.y)*q.ny;q.t-=dt;if(q.t<0||over<0)a.stop=null;else{tx-=over*q.nx;ty-=over*q.ny}}
+  a.vx+=(k*(tx-a.x)-c*a.vx)*dt; a.vy+=(k*(ty-a.y)-c*a.vy)*dt;
   a.x+=a.vx*dt; a.y+=a.vy*dt;
+  {const v=Math.hypot(a.vx,a.vy);a.run=v>1.5?a.run+v*dt:0} // length of the current sweep
   if(Math.abs(a.x)>1){a.x=clamp(a.x,-1,1);a.vx*=-.3}
   if(a.y<.45||a.y>2.15){a.y=clamp(a.y,.45,2.15);a.vy*=-.3}
-  a.stun=Math.max(0,a.stun-dt*1.9); a.vib*=Math.exp(-dt*5.5); a.vibT+=dt;
+  a.stun=Math.max(0,a.stun-dt*1.45); a.vib*=Math.exp(-dt*5.5); a.vibT+=dt;
   place(a);
 }
+/* A firm sweep across a point that is coming at you scoops the blade up, to whichever side you swept:
+   in real fencing the wrist circles to find it, and a mouse cannot. */
+const parries=(a,b)=>a.run>.15&&a.stun<.3&&!a.stop&&b.v>.6&&b.stun<.2&&onBody(b.x,b.y,.05)&&Math.hypot(b.vx,b.vy)<1.6;
 function collide(g,dt){
   const p=g.p,e=g.e;
   const lo=Math.max(p.z-p.f,e.z+e.arm), hi=Math.min(p.z-p.arm,e.z+e.f);
@@ -316,13 +323,14 @@ function collide(g,dt){
   };
   const A=at(lo),B=at(hi),dx=B.x-A.x,dy=B.y-A.y,l=dx*dx+dy*dy;
   const t=l>1e-9?clamp(-(A.x*dx+A.y*dy)/l,0,1):0, M=at(lo+(hi-lo)*t), d=Math.hypot(M.x,M.y);
-  const held=g.con>0;
-  if(d>=(held?T.HOLD:T.R)) return;
+  const held=g.con>0, scoop=!held&&d>=T.R&&hi-lo>.12&&d<T.SCOOP&&(parries(p,e)||parries(e,p));
+  if(!scoop&&d>=(held?T.HOLD:T.R)) return;
+  if(scoop)p.run=e.run=0;
   const mp=.3+.7*M.s, me=.3+.7*M.q, w=mp*mp+me*me; // near the tip = weak, near the hand = strong
   const rx=e.vx*me-p.vx*mp, ry=e.vy*me-p.vy*mp, rv=Math.hypot(rx,ry);
   if(!held){ // steel grips steel: a sweep carries the other blade in the sweep's own direction
-    const gx=d>1e-5?M.x/d:0, gy=d>1e-5?M.y/d:0, k=rv>.25?.8/rv:0;
-    let nx=(k?.2:1)*gx-k*rx, ny=(k?.2:1)*gy-k*ry; const n=Math.hypot(nx,ny)||1;
+    const gx=d>1e-5?M.x/d:0, gy=d>1e-5?M.y/d:0, k=rv>.25?(scoop?1:.8)/rv:0;
+    let nx=(scoop?0:k?.2:1)*gx-k*rx, ny=(scoop?0:k?.2:1)*gy-k*ry; const n=Math.hypot(nx,ny)||1;
     g.nx=nx/n;g.ny=ny/n;
   }
   const fresh=!held, nx=g.nx, ny=g.ny; g.con=.03;
@@ -342,6 +350,12 @@ function collide(g,dt){
         if(now<go){a.vx+=dir*(go-now)*nx;a.vy+=dir*(go-now)*ny}
         a.vib=Math.min(.085,a.vib+.02+.07*s*share); a.vibT=0;a.vnx=nx;a.vny=ny;
       }
+      if(Math.abs(beat)>.25){
+        const own=beat>0,a=own?p:e,dir=own?1:-1;g.pri={who:own?'p':'e',t:g.clock};
+        // the striker's blade spends itself on the steel instead of swinging on past the line
+        const along=(a.vx*nx+a.vy*ny)*dir;if(along>0){a.vx-=dir*along*nx;a.vy-=dir*along*ny}
+        a.stop={x:a.x,y:a.y,nx:dir*nx,ny:dir*ny,t:.5};a.stun=Math.min(a.stun,.15);
+      }
       g.cl={t:g.clock,b:beat};
       g.events.push({k:'clang',s,z:lo+(hi-lo)*t,x:p.hx+(p.x-p.hx)*M.s,y:p.hy+(p.y-p.hy)*M.s});
     }
@@ -349,9 +363,9 @@ function collide(g,dt){
 }
 function walk(a,dt){
   if(a.daze>0){a.daze-=dt;a.v*=Math.exp(-dt*4.2)}
-  else{const want=a.move*(a.move>0?T.FWD:T.BACK)*a.spd;a.v+=clamp(want-a.v,-T.ACC*dt,T.ACC*dt)}
+  else{const want=a.move*(a.move>0?T.FWD*(a.stun>.25?.25:1):T.BACK)*a.spd; // a beaten fencer cannot just walk on in
+    a.v+=clamp(want-a.v,-T.ACC*dt,T.ACC*dt)}
   a.z+=a.dir*a.v*dt; a.walk+=a.v*dt;
-  a.arm+=(T.HAND+T.REACH*clamp(a.v/T.FWD,-.3,1)-a.arm)*Math.min(1,dt*14);
 }
 function think(g,dt){
   const a=g.ai,e=g.e,p=g.p,L=g.L,B=g.brain; e.spd=L.speed;
@@ -365,8 +379,8 @@ function think(g,dt){
   if(a.mode!=='attack')a.sulk=0;if(a.sulk)e.spd*=.86; // half-hearted
   const set=(m)=>{a.mode=m;a.t=0;a.err=m==='retreat'&&s.v>1&&Math.random()<L.slip?rnd(.5,1):0};
   const attack=()=>{if(B)return planAttack(g,set,s);set('attack');a.beat=a.chase=0;a.ax=(s.x>0?-1:1)*rnd(.01,.07);a.ay=rnd(1.12,1.45);
-    a.feint=Math.random()<L.feint?rnd(.18,.3):0;a.fx=-a.ax*5;};
-  const danger=onBody(s.x,s.y,.05)&&s.v>.5&&gap<1.85+a.when*Math.max(s.v,s.v+e.v)&&gap>1.5;
+    a.feint=Math.random()<L.feint?rnd(.18,.3):0;a.fx=-a.ax*5;if(onBody(s.x,s.y,.04)&&s.stun<.3&&Math.random()<L.counter+.25){a.beat=.2;a.feint=0}};
+  const danger=onBody(s.x,s.y,.05)&&s.v>.5&&gap<1.6+a.when*Math.max(s.v,s.v+e.v)&&gap>1.35;
   if((!danger&&(gap>3.1||s.v<.1))||(a.mode==='measure'&&g.clock-a.seenAt>.55))a.seen=false;
   if(danger&&!a.seen&&a.mode!=='retreat'){
     a.seen=true;a.seenAt=g.clock;a.when=.18+rnd(-1,1)*L.late;
@@ -378,7 +392,7 @@ function think(g,dt){
   a.hurt=e.stun>.45?(a.hurt||0)+dt:0; // knocked aside: it takes a moment to notice, then get away
   if(a.hurt>L.react&&a.mode!=='retreat')set('retreat');
   if(a.mode==='measure'){
-    const want=(B?2.75+(B.gap-2.75)*copying(B)+a.keep:2.75)+.3*Math.sin(a.ph*1.3)+.15*Math.sin(a.ph*3.1);
+    const want=(B?2.55+(B.gap-2.55)*copying(B)+a.keep:2.55)+.3*Math.sin(a.ph*1.3)+.15*Math.sin(a.ph*3.1);
     e.move=clamp((gap-want)*3,-.9,.7); if(room<.5&&e.move<0)e.move=0;
     e.tx=.1*Math.sin(a.ph*1.9)+s.x*.25; e.ty=1.33+.07*Math.sin(a.ph*2.7)+(s.y-1.3)*.2;
     if(B){const c=copying(B);e.tx+=(-B.hx-e.tx)*c;e.ty+=(B.hy-e.ty)*c} // hold the sword where the player holds it
@@ -390,7 +404,7 @@ function think(g,dt){
     e.move=1;
     if(a.beat>0){ // knock the blade away first, then go
       e.move=.8;a.t=0;e.tx=s.x*.3-.1;e.ty=1.35;
-      if(gap<2.65){a.beat-=dt;if(!a.bs)a.bs=Math.sign(p.hx+s.x-e.hx-e.x)||1;e.tx=s.x+a.bs*.6;e.ty=s.y+.08}else a.bs=0;
+      if(gap<2.45){a.beat-=dt;if(!a.bs)a.bs=Math.sign(p.hx+s.x-e.hx-e.x)||1;e.tx=s.x+a.bs*.6;e.ty=s.y+.08}else a.bs=0;
     }else if(a.t<a.feint){e.tx=a.fx;e.ty=a.ay;e.move=.6}else{e.tx=a.ax;e.ty=a.ay}
     if(a.t>1.15+a.feint+a.chase||gap<1.2)set(room>.8?'retreat':'measure');
   }else if(a.mode==='clip'){ // replay one of the player's own attacks, seen from this end
@@ -455,11 +469,12 @@ function step(g,dt){
     if(p.z>T.END)g.hit={at:-1,e:true,out:true}; else if(e.z<-T.END)g.hit={at:-1,p:true,out:true};
   }
   if(g.hit&&g.clock-g.hit.at>T.WINDOW){
+    let won='';if(g.hit.p&&g.hit.e&&g.pri&&g.hit.at-g.pri.t<T.PRIORITY){won=g.pri.who;g.hit[won==='p'?'e':'p']=false}
     const both=g.hit.p&&g.hit.e, last=both&&g.sp===T.WIN-1&&g.se===T.WIN-1;
     if(!last){if(g.hit.p)g.sp++;if(g.hit.e)g.se++}
     if(g.brain)learn(g,!!g.hit.p,!!g.hit.e);if(g.rival?.brain)learn(g.rival,!!g.hit.e,!!g.hit.p);
     g.phase='hit';g.t=0;
-    g.events.push({k:'point',p:!!g.hit.p,e:!!g.hit.e,out:!!g.hit.out,last,over:g.sp>=T.WIN||g.se>=T.WIN});
+    g.events.push({k:'point',won:!!won,p:!!g.hit.p,e:!!g.hit.e,out:!!g.hit.out,last,over:g.sp>=T.WIN||g.se>=T.WIN});
   }
 }
 </script>
@@ -959,7 +974,7 @@ function events(){
     if(v.k==='point'){
       score();lamps(w.p,w.e);pins={hp:!!w.p&&!w.out,he:!!w.e&&!w.out,out:w.out?(w.e?'p':'e'):''};if(w.out)thud(1);
       const A=tour?'נקודה לתלמיד!':local?'נקודה לשמאל':'נגיעה!',B=tour?`נקודה ל${tour.foe.name}`:local?'נקודה לימין':'נפגעת';
-      say(w.out&&!local&&!tour?(v.p?'היריב נפסל':'נפסלת'):v.p&&v.e?'פגיעה כפולה':v.p?A:B,w.out?(local||tour?'ירידה מהמסלול':v.p?'היריב ירד מהמסלול':'ירדת מהמסלול'):w.last?'שניכם בנקודה האחרונה, אז היא לא נספרת':g.brain&&!tour?(brain.n%10===0?'התלמיד מוכן לטורניר. הכניסה מהתפריט':g.brain.note):v.p&&v.e?'נקודה לשניכם':'');
+      say(w.out&&!local&&!tour?(v.p?'היריב נפסל':'נפסלת'):v.p&&v.e?'פגיעה כפולה':v.p?A:B,w.out?(local||tour?'ירידה מהמסלול':v.p?'היריב ירד מהמסלול':'ירדת מהמסלול'):w.won?'שניכם פגעתם, אבל ההדיפה קובעת':w.last?'שניכם בנקודה האחרונה, אז היא לא נספרת':g.brain&&!tour?(brain.n%10===0?'התלמיד מוכן לטורניר. הכניסה מהתפריט':g.brain.note):v.p&&v.e?'נקודה לשניכם':'');
       if(g.brain){save();if(!tour)mind();else if(brain.said)speak(after(brain.said))}
       wait=w.over?2.3:1.7;
       if(w.over&&net)setTimeout(()=>{if(net?.live)say(v.p?'ניצחת':'החבר ניצח','קרב חדש מתחיל')},1100),wait=4;
