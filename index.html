@@ -111,7 +111,7 @@ summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weig
 </style>
 <div id="menu"><div id="card">
   <h1 id="mTitle">דו-קרב סיף</h1>
-  <p id="mText">אין כפתור תקיפה. מכוונים את החוד לגוף, וצועדים לתוך היריב. חמש נקודות מנצחות, ומי שיורד מסוף המסלול נותן נקודה ליריב.</p>
+  <p id="mText">אין כפתור תקיפה. מכוונים את החוד לגוף, וצועדים לתוך היריב. חמש נקודות מנצחות, ומי שיורד מסוף המסלול נותן נקודה ליריב. חרב שלא זזה מתעייפת וצונחת.</p>
   <div id="modes" role="group" aria-label="נגד מי"><button data-m="ai">מול המחשב</button><button data-m="local">שניים, מסך מפוצל</button><button data-m="net">חבר מרחוק</button></div>
   <dl id="keys"></dl>
   <div id="lvls" role="group" aria-label="רמת היריב"><button data-l="0">מתחיל</button><button data-l="1">סייף</button><button data-l="2">אלוף</button><button data-l="3">לומד ממך</button></div>
@@ -137,7 +137,8 @@ const T = {
   FWD: 2.1, BACK: 1.75, ACC: 11,
   K: 230, C: 21,          // sword spring: pull toward the hand's target, damping
   R: .055, HOLD: .1, SCOOP: .3, BOUNCE: .6, KICK: .55, KNOCK: 7.5,
-  WINDOW: .05, PRIORITY: 1.3, // a clean beat decides a double touch for this long
+  WINDOW: .05, TIRE_WAIT: 1.5, TIRE: 5, SAG: .58, FRESH: .15, // a still arm: seconds before it tires, seconds to give out, how far it sinks, the move that rests it
+  PRIORITY: 1.3, // a clean beat decides a double touch for this long
   CLOSE: .95, WIN: 5,
   PACE: 1.9,               // how fast the whole duel runs; the menu slider changes it
   SHOVE: 2.9, DAZE: .5     // bodies collide: thrown-back speed, seconds without control
@@ -270,7 +271,7 @@ function obey(g,dt,set,s,gap,room){ // true while an order decides what to do
 }
 const clamp=(v,a,b)=>v<a?a:v>b?b:v, rnd=(a,b)=>a+Math.random()*(b-a);
 
-function fighter(dir){return {dir,z:0,v:0,move:0,spd:1,tx:0,ty:1.3,x:0,y:1.3,vx:0,vy:0,stun:0,vib:0,vibT:0,vnx:1,vny:0,walk:0,daze:0,stop:null,run:0,hx:0,hy:0,arm:.55,f:1.4,inPast:false}}
+function fighter(dir){return {dir,z:0,v:0,move:0,spd:1,tx:0,ty:1.3,x:0,y:1.3,vx:0,vy:0,stun:0,vib:0,vibT:0,vnx:1,vny:0,walk:0,daze:0,stop:null,run:0,tire:0,still:0,shake:0,px:null,py:0,hx:0,hy:0,arm:.55,f:1.4,inPast:false}}
 function place(a){ // hand follows the tip a little; the blade has a fixed length
   a.hx=-a.dir*.16+.3*a.x; a.hy=1.17+.3*(a.y-1.3);
   const lx=a.x-a.hx, ly=a.y-a.hy;
@@ -295,11 +296,16 @@ function reset(g){
   if(g.rival){const q=g.rival;q.L=q.brain?brainLevel(q.brain):q.L;q.ai=newMind(q.L);q.hit=q.cl=null;q.clock=g.clock}
   place(g.p);place(g.e);
 }
-function newMind(L){return {mode:'measure',t:0,rest:rnd(...L.rest)*.7,log:[],ring:[],rec:null,watch:null,clip:null,play:-1,after:'',beat:0,chase:0,err:0,order:null,heard:null,dull:0,sulk:0,keep:0,idea:'',hist:[],seen:false,seenAt:0,when:.18+rnd(-1,1)*L.late,ax:0,ay:1.3,fx:0,ph:rnd(0,6)}}
+function newMind(L){return {mode:'measure',t:0,rest:rnd(...L.rest)*.7,log:[],ring:[],rec:null,watch:null,clip:null,play:-1,after:'',beat:0,chase:0,err:0,order:null,heard:null,dull:0,sulk:0,keep:0,gx:0,gy:0,hold:rnd(1,2.5),limit:.2,idea:'',hist:[],seen:false,seenAt:0,when:.18+rnd(-1,1)*L.late,ax:0,ay:1.3,fx:0,ph:rnd(0,6)}}
 function moveSword(a,dt){
   const k=T.K*(1-.9*Math.min(1,a.stun));
   const c=T.C*(1-.66*Math.min(1,a.stun));
-  let tx=a.tx,ty=a.ty;
+  // the arm tires while the sword is held in one place, and recovers once it really moves or is lowered
+  if(a.px===null||Math.hypot(a.tx-a.px,a.ty-a.py)>T.FRESH){a.px=a.tx;a.py=a.ty;a.still=0}
+  else if(a.ty<.92)a.still=0;else a.still+=dt;
+  a.tire=clamp(a.tire+(a.still>T.TIRE_WAIT?1/T.TIRE:-1.6)*dt,0,1);
+  const weak=Math.pow(a.tire,1.5);a.shake+=dt;
+  let tx=a.tx+weak*.022*Math.sin(a.shake*31)+weak*.05*Math.sin(a.shake*2.3),ty=a.ty-weak*T.SAG+weak*.018*Math.sin(a.shake*37);
   if(a.stop){const q=a.stop,over=(tx-q.x)*q.nx+(ty-q.y)*q.ny;q.t-=dt;if(q.t<0||over<0)a.stop=null;else{tx-=over*q.nx;ty-=over*q.ny}}
   a.vx+=(k*(tx-a.x)-c*a.vx)*dt; a.vy+=(k*(ty-a.y)-c*a.vy)*dt;
   a.x+=a.vx*dt; a.y+=a.vy*dt;
@@ -370,7 +376,8 @@ function walk(a,dt){
 function think(g,dt){
   const a=g.ai,e=g.e,p=g.p,L=g.L,B=g.brain; e.spd=L.speed;
   a.t+=dt; a.ph+=dt;
-  a.hist.push({t:g.clock,x:p.x,y:p.y,v:p.v,stun:p.stun});
+  a.hist.push({t:g.clock,x:p.x,y:p.y,v:p.v,stun:p.stun,tire:p.tire});
+  if(e.tire>a.limit||e.still>a.hold){a.gx=(a.gx>0?-1:1)*rnd(.08,.2);a.gy=rnd(-.2,.12);a.hold=rnd(.7,2.2)+L.react*3;a.limit=rnd(.05,.3)}
   const sure=B?Math.max(0,habit(B.lines).share-.3)*.5*(1-copying(B)):0; // a predictable player is read sooner
   while(a.hist.length>1&&a.hist[1].t<=g.clock-L.react*(1-sure)-(a.dull>0?.1:0))a.hist.shift();
   const s=a.hist[0], gap=p.z-e.z, room=T.END+e.z+a.err; // where it believes its line is
@@ -396,6 +403,8 @@ function think(g,dt){
     e.move=clamp((gap-want)*3,-.9,.7); if(room<.5&&e.move<0)e.move=0;
     e.tx=.1*Math.sin(a.ph*1.9)+s.x*.25; e.ty=1.33+.07*Math.sin(a.ph*2.7)+(s.y-1.3)*.2;
     if(B){const c=copying(B);e.tx+=(-B.hx-e.tx)*c;e.ty+=(B.hy-e.ty)*c} // hold the sword where the player holds it
+    e.tx+=a.gx;e.ty+=a.gy;
+    if(s.tire>.45&&gap<3&&Math.random()<L.counter*dt*2.5)return attack(); // your sword is sinking: now
     if(a.t>a.rest*(B?1-.35*B.taste.attack:1)||(a.t>.3&&room<.8)||(s.stun>.35&&gap<2.9&&Math.random()<L.counter*dt*9))attack();
   }else if(a.mode==='parry'){
     e.move=room>.6?-.35:0; e.tx=s.x+a.side*.6; e.ty=s.y<1.2?s.y-.2:s.y+.1; // cross the blade, then push it aside
@@ -570,7 +579,7 @@ function thud(s){ // body to body: a deep padded thump, a grunt of cloth, and st
    The end of the strip is behind you, so it is never shown. It is heard and felt: metal underfoot turns to hollow
    boards, each step back is deeper and heavier, the crowd draws its breath, the pad pulses, and your weight tips back. */
 const EDGE=2.5, near=a=>clamp(1-(T.END+a.z*a.dir)/EDGE,0,1);
-let crowd;
+let crowd,breath=0;
 function tread(u,pan,back){
   if(!ac)return;if(!steel.length)forge();
   const t=ac.currentTime,out=ac.createStereoPanner?ac.createStereoPanner():ac.createGain();if(out.pan)out.pan.value=pan;out.connect(bus);
@@ -592,6 +601,10 @@ function feel(){
     foot[k]=n;
   }
   if(!ac)return;
+  const own=g[kind==='local'&&g.e.tire>g.p.tire?'e':side];
+  if(live&&own.tire>.4&&ac.currentTime>breath){breath=ac.currentTime+1.15-.45*own.tire;const t=ac.currentTime,n=ac.createBufferSource(),b=ac.createBiquadFilter(),v=ac.createGain();
+    n.buffer=noiseBuf;b.type='bandpass';b.Q.value=1.6;b.frequency.setValueAtTime(700,t);b.frequency.linearRampToValueAtTime(1250,t+.3);v.gain.setValueAtTime(.001,t);v.gain.linearRampToValueAtTime(.1+.16*own.tire,t+.16);v.gain.linearRampToValueAtTime(.001,t+.42);
+    n.connect(b).connect(v).connect(ac.destination);n.start(t,Math.random()*.4,.45)}
   if(!crowd){const n=ac.createBufferSource(),b=ac.createBiquadFilter();crowd=ac.createGain();crowd.gain.value=0;n.buffer=noiseBuf;n.loop=true;b.type='bandpass';b.frequency.value=480;b.Q.value=.9;n.connect(b).connect(crowd).connect(ac.destination);n.start()}
   crowd.gain.setTargetAtTime(live?.3*top:0,ac.currentTime,.12);
 }
@@ -777,7 +790,7 @@ function start(){
 function fresh(){score();lamps(0,0);pins=null;slow=1;guard()}
 function guard(){for(const a of [aim,aim2]){a.x=0;a.y=1.38}} // every point starts with both swords in line
 function menu(t,x,b){mode='menu';mMove=pMove=0;$('mTitle').textContent=t;$('mText').textContent=x;$('go').textContent=b;ui();if(document.pointerLockElement)document.exitPointerLock()}
-const INTRO='אין כפתור תקיפה. מכוונים את החוד לגוף, וצועדים לתוך היריב. חמש נקודות מנצחות, ומי שיורד מסוף המסלול נותן נקודה ליריב.';
+const INTRO='אין כפתור תקיפה. מכוונים את החוד לגוף, וצועדים לתוך היריב. חמש נקודות מנצחות, ומי שיורד מסוף המסלול נותן נקודה ליריב. חרב שלא זזה מתעייפת וצונחת.';
 function pause(){resume=true;menu('הפסקה',side==='p'?`${g.sp} מול ${g.se}`:`${g.se} מול ${g.sp}`,'להמשיך')}
 $('go').onclick=start;$('pauseBtn').onclick=pause;
 $('modes').onclick=e=>{const m=e.target.dataset.m;if(!m||m===kind)return;if(net)hang();tour=null;face(brain,'me');kind=m;resume=false;side='p';g=newGame(level);menu('דו-קרב סיף',INTRO,'לקרב');if(m==='net')probe()};
@@ -936,7 +949,7 @@ function begin(n){n.live=true;side=n.host?'p':'e';g=newGame(1,true,!n.host);fres
   mode='play';resume=false;ui();say('היכון','לחיצה על המסך נועלת את העכבר')}
 function hang(){const n=net;net=null;try{n?.room?.leave()}catch{}}
 function drop(t){hang();resume=false;side='p';kind='net';g=newGame(level);menu('דו-קרב סיף',INTRO,'לקרב');note(t);$('mk').disabled=$('jn').disabled=!lobby}
-const pack=a=>[a.z,a.v,a.x,a.y,a.vx,a.vy,a.stun,a.move,a.tx,a.ty].map(v=>Math.round(v*1000)/1000);
+const pack=a=>[a.z,a.v,a.x,a.y,a.vx,a.vy,a.stun,a.move,a.tx,a.ty,a.tire].map(v=>Math.round(v*1000)/1000);
 function talk(now){ // about 25 times a second
   const n=net;if(!n?.live||now-n.sent<40)return;n.sent=now;
   if((n.lost&&now-n.lost>5000)||(!inClaude&&now-n.alive>9000))return drop('החבר התנתק.');
@@ -950,7 +963,7 @@ function hear(n,S){
   for(const [a,q,own] of [[g.p,S.p,0],[g.e,S.e,1]]){
     if(!Array.isArray(q))continue;const z=num(q[0],-8,8),d=z-a.z;a.z+=Math.abs(d)>.6?d:d*(own?.2:.45);
     const k=own?.12:.5;a.v+=(num(q[1],-3,3)-a.v)*k;a.x+=(num(q[2],-1,1)-a.x)*k;a.y+=(num(q[3],.4,2.2)-a.y)*k;a.vx+=(num(q[4],-30,30)-a.vx)*k;a.vy+=(num(q[5],-30,30)-a.vy)*k;
-    a.stun+=(num(q[6],0,1)-a.stun)*.3;if(!own){a.move=num(q[7],-1,1);a.tx=num(q[8],-X,X);a.ty=num(q[9],Y0,Y1,1.3)}place(a);
+    a.stun+=(num(q[6],0,1)-a.stun)*.3;a.tire+=(num(q[10],0,1)-a.tire)*.3;if(!own){a.move=num(q[7],-1,1);a.tx=num(q[8],-X,X);a.ty=num(q[9],Y0,Y1,1.3)}place(a);
   }
   g.sp=num(S.a,0,5)|0;g.se=num(S.b,0,5)|0;
   for(const v of Array.isArray(S.ev)?S.ev:[])if(v&&v.id>n.seen){n.seen=v.id;g.events.push(v)}
